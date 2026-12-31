@@ -234,23 +234,33 @@ function begin(){panicWait=0;prank=0;let nick=$('nick').value.trim().replace(/[^
 
 
 
-const online=location.protocol.startsWith('http');let memory=[],pending=Promise.resolve(),netError=false;
+const discordBoard=location.hostname==='1588185813617746005.discordsays.com';
+const online=discordBoard||(location.protocol.startsWith('http')&&!location.hostname.endsWith('.github.io'));
+const scoresPath=discordBoard?'/yule-api/board':'/scores';
+let memory=[],pending=Promise.resolve(),netError=false;
 function retry(){let nick=state.nick;state=null;intro();$('nick').value=nick}
 function leave(){card('leave','Одне життя','Покинути похід?','<p>Поточні очки потраплять до рейтингу. Повернутися на острів уже не вдасться.</p>'+btn('Грати далі','play',true)+btn('Завершити спробу','abandon'))}
 function localRows(){try{return JSON.parse(localStorage.getItem('yule27.results'))||memory}catch{return memory}}
 function postResult(){
- let {nick,score,level,time}=state,row={nick,score,level,time:Math.floor(time)};
+ const run=state;let {nick,score,level,time}=state,row={nick,score,level,time:Math.floor(time)};
  memory=[row,...localRows()].sort((a,b)=>b.score-a.score||a.time-b.time).slice(0,50);
  try{localStorage.setItem('yule27.results',JSON.stringify(memory))}catch{}
- if(online)pending=fetch('/scores',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row),signal:AbortSignal.timeout(4500)}).then(r=>{netError=!r.ok}).catch(()=>netError=true)
+ if(online)pending=fetch(scoresPath,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row),keepalive:true,signal:AbortSignal.timeout(10000)}).then(async r=>{
+ if(!r.ok)throw Error();
+ if(discordBoard && typeof (await r.json()).improved!=='boolean')throw Error();
+ return true
+ }).catch(()=>false).then(ok=>{
+ netError=!ok;
+ if(state===run&&$('saveStatus'))$('saveStatus').textContent=ok?'Результат враховано · ТОП-50 сервера':'Результат лише на пристрої · сервер недоступний'
+ })
 }
 async function records(){
- card('rank','Вогні Йолю','Таблиця рекордів','<div id="ranklist">Шукаємо героїв…</div><p class="legend">Ворог +10 (до 15 за бій) · Пакунок +40<br>Випробування +200 · Вартовий +600<br>Без ушкоджень +100 · Перемога +1500<br>Легкий режим — 80% очок</p>'+btn('До меню','menu'));
+ card('rank','Вогні Йолю','Таблиця рекордів','<div id="ranklist" style="max-height:51vh;overflow:auto;overflow-wrap:anywhere">Шукаємо героїв…</div><p class="legend">Ворог +10 (до 15 за бій) · Пакунок +40<br>Випробування +200 · Вартовий +600<br>Без ушкоджень +100 · Перемога +1500<br>Легкий режим — 80% очок</p>'+btn('До меню','menu'));
  const el=$('ranklist');let rows=localRows(),label='На цьому пристрої';
- if(online)try{await pending;const r=await fetch('/scores',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(r.ok&&!netError){let list=await r.json();if(Array.isArray(list)){rows=list;label='Спільний рейтинг'}}}catch{}
+ let shared=false;if(online)try{await pending;const r=await fetch(scoresPath,{cache:'no-store',signal:AbortSignal.timeout(9000)});if(r.ok){let list=await r.json();if(Array.isArray(list)){rows=list;shared=discordBoard;label=discordBoard?'ТОП-50 сервера'+(netError?' · останній результат лише на пристрої':''):'Спільний рейтинг'}}}catch{}
  el.innerHTML='<small>'+label+'</small><table style="width:100%;font-variant-numeric:tabular-nums"><tr><th>№</th><th>Гравець</th><th>Вогні</th><th>Час</th><th>Очки</th></tr></table>';
- let seen=new Set();for(let r of rows){let n=String(r.nick).toLowerCase();if(seen.has(n))continue;seen.add(n);let tr=el.querySelector('table').insertRow();if(seen.size===1)tr.style.color='#ffd981';for(let v of [seen.size,r.nick,r.level,Math.floor(r.time/60)+':'+String(r.time%60).padStart(2,'0'),r.score])tr.insertCell().textContent=v;if(seen.size===10)break}
- if(!seen.size)el.append('Перший рекорд може бути твоїм!')
+ let seen=new Set();for(let r of rows){let n=shared?seen.size:String(r.nick).toLowerCase();if(seen.has(n))continue;seen.add(n);let tr=el.querySelector('table').insertRow();if(seen.size===1)tr.style.color='#ffd981';for(let v of [seen.size,r.nick,r.level,Math.floor(r.time/60)+':'+String(r.time%60).padStart(2,'0'),r.score])tr.insertCell().textContent=v;if(seen.size===50)break}
+ if(discordBoard&&!shared)el.prepend('Спільна таблиця недоступна. Відкрий гру на сервері Discord. ');if(!seen.size)el.append('Перший рекорд може бути твоїм!')
 }
 
 
@@ -1530,7 +1540,7 @@ function reward(){
 }
 function take(i){if(mode!=='reward')return;state.damage+=1;state.boons.push(i);if(i==0)state.damage+=4;if(i==1){state.max+=20;heal(20)}if(i==2)state.speed++;if(i==3)state.fire++;if(i==4)state.radius+=16;if(i==5)state.haste+=.12;heal(state.max*.5);loadIsland();celebrate(true)}
 function finish(){bells();result(true)}
-function result(won){if(!state.submitted){if(won)state.score+=1500;if(state.easy)state.score=Math.round(state.score*.8);state.submitted=true;postResult()}card(won?'win':'lost',won?'З Новим 2027 роком!':'Похід завершено',won?'Зірка на ялинці!':'Згас останній вогонь','<p>'+(won?'Святий Костянтин повернув зірку на ялинку. На запитання, навіщо він її вкрав, Гнат відповів «Ґа!» й пішов по кутю.':'Святий Костянтин повернеться. А поки Гнат десь регоче. Наступного разу острови будуть іншими.')+'</p><p><b>'+state.nick+' · Очки — '+state.score+'</b></p><p><b>'+state.level+' / 12 вогнів　·　'+state.kills+' перемог у бою</b><br>Особливі вороги · '+state.hunts+'　 Бонус до множника · +'+state.bonus+'<br>'+state.gifts+' пакунків　·　'+timeText()+'</p>'+btn('Нова спроба','retry',true)+btn('Рекорди','records')+btn('До головного меню','menu'))}
+function result(won){if(!state.submitted){if(won)state.score+=1500;if(state.easy)state.score=Math.round(state.score*.8);state.submitted=true;postResult()}card(won?'win':'lost',won?'З Новим 2027 роком!':'Похід завершено',won?'Зірка на ялинці!':'Згас останній вогонь','<p>'+(won?'Святий Костянтин повернув зірку на ялинку. На запитання, навіщо він її вкрав, Гнат відповів «Ґа!» й пішов по кутю.':'Святий Костянтин повернеться. А поки Гнат десь регоче. Наступного разу острови будуть іншими.')+'</p><p><b>'+state.nick+' · Очки — '+state.score+'</b></p><p><b>'+state.level+' / 12 вогнів　·　'+state.kills+' перемог у бою</b><br>Особливі вороги · '+state.hunts+'　 Бонус до множника · +'+state.bonus+'<br>'+state.gifts+' пакунків　·　'+timeText()+'</p>'+(discordBoard?'<p id="saveStatus" class="legend" aria-live="polite">Надсилаємо результат…</p>':'')+btn('Нова спроба','retry',true)+btn('Рекорди','records')+btn('До головного меню','menu'))}
 function burst(p,color,n=9){rain(p,color,n,129)}
 function strike(e,v,a,knock){
  if(e===boss&&zone.storm>0)return;
